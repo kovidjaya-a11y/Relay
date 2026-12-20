@@ -1,0 +1,11 @@
+{
+  "name": "Oweful OS",
+  "short_name": "Oweful",
+  "description": "AI-first CRM: clients, pipeline and money owed, with a voice assistant.",
+  "start_url": "./#today",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0e0f13",
+  "theme_color": "#0e0f13",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Oweful OS</title>
+  <meta name="description" content="Oweful OS — an AI-first CRM that tracks your clients, pipeline and the money you're owed, with a voice assistant built in." />
+  <meta name="theme-color" content="#0e0f13" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- ── sidebar ─────────────────────────────── -->
+    <nav class="side" aria-label="Main">
+      <div class="brand"><span class="logo">◐</span><span>Oweful<b>OS</b></span></div>
+      <button class="nav on" data-view="today"><span>⌂</span>Today</button>
+      <button class="nav" data-view="pipeline"><span>▤</span>Pipeline</button>
+      <button class="nav" data-view="money"><span>$</span>Money owed<em id="badge-overdue" hidden></em></button>
+      <button class="nav" data-view="contacts"><span>☺</span>Contacts</button>
+      <button class="nav" data-view="tasks"><span>✓</span>Tasks<em id="badge-tasks" hidden></em></button>
+      <div class="side-foot">
+        <button class="ghost" id="btn-export" title="Download a backup of your data">Export</button>
+        <label class="ghost" title="Restore from a backup">Import<input type="file" id="file-import" accept="application/json" hidden /></label>
+        <button class="ghost" id="btn-reset" title="Replace with demo data">Demo</button>
+      </div>
+    </nav>
+
+    <!-- ── main ────────────────────────────────── -->
+    <main class="main">
+      <header class="top">
+        <h1 id="view-title">Today</h1>
+        <button class="cmd" id="btn-cmd"><span>Ask Jarvis or run a command…</span><kbd>⌘K</kbd></button>
+        <button class="primary" id="btn-new">+ New</button>
+      </header>
+      <section id="view" class="view" aria-live="polite"></section>
+    </main>
+
+    <!-- ── Jarvis panel ────────────────────────── -->
+    <aside class="jarvis" id="jarvis" aria-label="Jarvis assistant">
+      <div class="j-head">
+        <div class="orb" id="orb" aria-hidden="true"></div>
+        <div><strong>Jarvis</strong><small id="j-status">Ready</small></div>
+        <button class="icon" id="btn-voice-out" title="Read replies aloud" aria-pressed="false">🔈</button>
+        <button class="icon j-close" id="btn-jclose" title="Close">✕</button>
+      </div>
+      <div class="j-log" id="j-log"></div>
+      <div class="j-suggest" id="j-suggest"></div>
+      <form class="j-form" id="j-form">
+        <button type="button" class="icon mic" id="btn-mic" title="Talk to Jarvis (hold Space when the box is empty)">🎙</button>
+        <input id="j-input" autocomplete="off" placeholder="“Maya paid her invoice” · “Who owes me?”" />
+        <button class="primary" type="submit">↑</button>
+      </form>
+    </aside>
+    <button class="fab" id="fab" title="Open Jarvis">◐</button>
+  </div>
+
+  <!-- ── quick-add dialog ──────────────────────── -->
+  <dialog id="dlg">
+    <form method="dialog" id="dlg-form">
+      <h2 id="dlg-title">New</h2>
+      <div id="dlg-body"></div>
+      <menu><button value="cancel" class="ghost">Cancel</button><button value="ok" class="primary" id="dlg-ok">Save</button></menu>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="ops.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

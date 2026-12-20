@@ -13,6 +13,11 @@
   to = "/.netlify/functions/lead"
   status = 200
 
+[[redirects]]
+  from = "/api/os"
+  to = "/.netlify/functions/os"
+  status = 200
+
 [[headers]]
   for = "/*"
   [headers.values]

@@ -8,7 +8,7 @@
     "deploy": "netlify deploy --prod"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.39.0"
+    "@anthropic-ai/sdk": "^1.23.0"
   },
   "devDependencies": {
     "netlify-cli": "^17.0.0"
