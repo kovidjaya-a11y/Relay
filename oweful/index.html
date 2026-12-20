@@ -18,8 +18,11 @@
     <nav class="side" aria-label="Main">
       <div class="brand"><span class="logo">◐</span><span>Oweful<b>OS</b></span></div>
       <button class="nav on" data-view="today"><span>⌂</span>Today</button>
+      <button class="nav" data-view="goals"><span>◎</span>Goals<em id="badge-goals" hidden></em></button>
+      <button class="nav" data-view="money"><span>$</span>Money</button>
+      <button class="nav" data-view="brokering"><span>⇄</span>Brokering<em id="badge-matches" class="soft" hidden></em></button>
       <button class="nav" data-view="pipeline"><span>▤</span>Pipeline</button>
-      <button class="nav" data-view="money"><span>$</span>Money owed<em id="badge-overdue" hidden></em></button>
+      <button class="nav" data-view="invoices"><span>▭</span>Invoices<em id="badge-overdue" hidden></em></button>
       <button class="nav" data-view="contacts"><span>☺</span>Contacts</button>
       <button class="nav" data-view="tasks"><span>✓</span>Tasks<em id="badge-tasks" hidden></em></button>
       <div class="side-foot">
@@ -51,7 +54,7 @@
       <div class="j-suggest" id="j-suggest"></div>
       <form class="j-form" id="j-form">
         <button type="button" class="icon mic" id="btn-mic" title="Talk to Jarvis (hold Space when the box is empty)">🎙</button>
-        <input id="j-input" autocomplete="off" placeholder="“Maya paid her invoice” · “Who owes me?”" />
+        <input id="j-input" autocomplete="off" placeholder="“I spent $40 on ads” · “Am I on track?”" />
         <button class="primary" type="submit">↑</button>
       </form>
     </aside>

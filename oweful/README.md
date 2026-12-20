@@ -9,9 +9,12 @@ Live path once deployed: `/oweful/` · API: `POST /api/os`
 
 | Area | Features |
 |---|---|
+| **Goals** | Goals **auto-tracked from real data** (income, commission, collections, cash, pipeline, deals won, savings) or manual; progress ring, pace bar (where you are vs. where you should be today), required-per-week, milestones, daily check-in streaks, ✦ Plan it (Jarvis builds a weekly plan and creates the tasks), ✦ Coach |
+| **Money** | Cash balance, this month's net, **runway**, **90-day cash forecast** (balance + expected collections + weighted deals + weighted commissions − spend), 6-month cashflow chart, **what-if sliders** (spending, on-time payment, win rate) that recalculate live, budgets with month-end projection, quick-add transactions with category filters. Paid invoices and paid broker deals book themselves as income |
+| **Brokering** | Listings (supply) × buyer requests (demand) → **auto-scored matches with reasons**, one-click deal creation, ✦ intro emails, 7-stage deal board (drag or tap → next), commission calculator with co-broker split, commission pipeline and weighted forecast |
 | **Today** | KPIs (owed, overdue, open + weighted pipeline, collected this month), one-tap AI briefing, ranked **next best actions** (overdue money → tasks due → stalled deals → contacts going cold), activity feed |
 | **Pipeline** | Drag-and-drop kanban, stage totals, stale-deal flags (idle 7+ days), AI pipeline review |
-| **Money owed** | Invoices with open / overdue / paid status and days late, reminder count, one-tap AI-drafted reminders (they get firmer each time), mark paid |
+| **Invoices** | Invoices with open / overdue / paid status and days late, reminder count, one-tap AI-drafted reminders (they get firmer each time), mark paid |
 | **Contacts** | Search, **relationship health score** (recency, overdue money, deal momentum), weakest relationships first |
 | **Tasks** | Due dates, priority, overdue flags |
 | **Jarvis** | Natural language that reads *and changes* your data ("Maya paid", "add a $5k deal with Leo", "remind me Friday to call Sam"), drafts emails, voice input (mic or hold Space), read-aloud replies, ⌘K from anywhere, works offline for basic questions |

@@ -1,5 +1,5 @@
 /* Oweful OS service worker: app shell offline, network-first so updates land */
-const CACHE = "oweful-v1";
+const CACHE = "oweful-v2";
 const SHELL = ["./", "index.html", "app.css", "app.js", "ops.js", "icon.svg", "manifest.webmanifest"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => {

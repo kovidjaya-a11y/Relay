@@ -7,7 +7,7 @@
 (function () {
   "use strict";
   const O = window.OwefulOps;
-  const KEY = "oweful.ws.v1";
+  const KEY = "oweful.ws.v2";
   const PREF = "oweful.prefs.v1";
   const API = "/api/os";
 
@@ -43,13 +43,14 @@
   function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 2600); }
 
   // ── routing ──────────────────────────────────────────────
-  const TITLES = { today: "Today", pipeline: "Pipeline", money: "Money owed", contacts: "Contacts", tasks: "Tasks" };
+  const TITLES = { today: "Today", goals: "Goals", money: "Money", brokering: "Brokering", pipeline: "Pipeline", invoices: "Invoices", contacts: "Contacts", tasks: "Tasks" };
   let view = (location.hash || "#today").slice(1);
   if (!TITLES[view]) view = "today";
   let moneyFilter = "unpaid", contactQuery = "";
   let brief = null; // last AI briefing text
 
   document.querySelectorAll(".nav").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
+  window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (TITLES[v] && v !== view) { view = v; render(); } });
   function go(v) { view = v; history.replaceState(null, "", "#" + v); render(); $(".main").scrollTop = 0; }
 
   function render() {
@@ -58,8 +59,14 @@
     const m = O.metrics(ws);
     const bo = $("#badge-overdue"); bo.hidden = !m.overdueCount; bo.textContent = m.overdueCount;
     const bt = $("#badge-tasks"); bt.hidden = !m.tasksDue; bt.textContent = m.tasksDue;
+    const behind = ws.goals.filter((g) => O.goalProgress(ws, g).status === "behind").length;
+    const bg = $("#badge-goals"); bg.hidden = !behind; bg.textContent = behind; bg.title = behind + " behind pace";
+    const nm = O.matches(ws).filter((x) => !x.linked).length;
+    const bm = $("#badge-matches"); bm.hidden = !nm; bm.textContent = nm; bm.title = nm + " new matches";
     $("#view").innerHTML = VIEWS[view](m);
-    if (view === "pipeline") wireBoard();
+    if (view === "pipeline" || view === "brokering") wireBoard();
+    if (view === "money") wireMoney();
+    if (view === "brokering") wireCalc();
     if (view === "contacts") { const q = $("#q"); q.value = contactQuery; q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
   }
 
@@ -67,7 +74,7 @@
   const VIEWS = {
     today(m) {
       const acts = O.nextActions(ws);
-      return `
+      return `${goalStrip()}
       <div class="grid kpis">
         ${kpi("Owed to you", money(m.owed), `${ws.invoices.filter((i) => !i.paidAt).length} unpaid invoices`)}
         ${kpi("Overdue", money(m.overdue), `${m.overdueCount} invoice${m.overdueCount === 1 ? "" : "s"} late`, m.overdue > 0)}
@@ -99,7 +106,7 @@
             const idle = O.daysBetween(d.updatedAt || d.createdAt, today());
             const stale = !["won", "lost"].includes(s) && idle >= 7;
             return `<div class="deal${stale ? " stale" : ""}" draggable="true" data-id="${d.id}" title="${stale ? `Idle ${idle} days` : ""}">
-              <b>${esc(d.title)}</b><div class="sub"><span>${esc(O.contactName(ws, d.contactId))}</span><span class="amt">${money(d.value)}</span></div></div>`;
+              <b>${esc(d.title)}</b><div class="sub"><span>${esc(O.contactName(ws, d.contactId))}</span><span class="amt">${money(d.value)}</span></div>${nextBtn("move_deal", d, O.STAGES.slice(0, 5))}</div>`;
           }).join("") || `<div class="empty">Drop here</div>`}
         </div>`;
       }).join("");
@@ -107,7 +114,7 @@
         <button class="mini" data-ask="Review my pipeline. Which deals are at risk and what should I do about each?">✦ Review pipeline</button></div>
         <div class="board">${lanes}</div>`;
     },
-    money() {
+    invoices() {
       const list = ws.invoices
         .filter((i) => { const s = O.invoiceStatus(i); return moneyFilter === "all" || (moneyFilter === "unpaid" ? s !== "paid" : s === moneyFilter); })
         .sort((a, b) => (a.paidAt ? 1 : 0) - (b.paidAt ? 1 : 0) || a.dueDate.localeCompare(b.dueDate));
@@ -151,6 +158,171 @@
         ${done.length ? `<div class="card" style="margin-top:14px"><h3>Recently done</h3><ul class="rows">${done.map(row).join("")}</ul></div>` : ""}`;
     },
   };
+  // ═════════════ GOALS · MONEY · BROKERING views ═════════════
+  const STATUS_CLS = { done: "paid", ahead: "paid", "on track": "paid", behind: "overdue", missed: "overdue" };
+  function ring(pct, size, status) {
+    const r = size / 2 - 5, c = 2 * Math.PI * r;
+    const col = { done: "var(--good)", ahead: "var(--good)", "on track": "var(--accent)", behind: "var(--warn)", missed: "var(--bad)" }[status] || "var(--accent)";
+    return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--panel2)" stroke-width="7"/>
+      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round"
+        stroke-dasharray="${c * pct} ${c}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
+      <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="${size / 4.4}" font-weight="700" fill="currentColor">${Math.round(pct * 100)}%</text></svg>`;
+  }
+  const fmtVal = (g, v) => (O.METRICS[g.metric] && O.METRICS[g.metric].money) ? money(v) : (Math.round(v * 10) / 10) + (g.unit ? " " + esc(g.unit) : "");
+  function goalStrip() {
+    if (!ws.goals.length) return "";
+    return `<div class="goal-strip">${ws.goals.slice(0, 4).map((g) => { const p = O.goalProgress(ws, g);
+      return `<button class="gchip" data-go="goals">${ring(p.pct, 46, p.status)}<span><b>${esc(g.title)}</b><small class="st-${p.status.replace(" ", "-")}">${p.status} · ${p.daysLeft}d left</small></span></button>`; }).join("")}</div>`;
+  }
+  VIEWS.goals = () => {
+    const cards = ws.goals.map((g) => {
+      const p = O.goalProgress(ws, g);
+      const ms = (g.milestones || []).map((m) => `<li><label class="chk"><input type="checkbox" ${m.done ? "checked" : ""} data-op="toggle_milestone" data-args='${esc(JSON.stringify({ milestone: m.id }))}' /><span${m.done ? ' class="struck"' : ""}>${esc(m.title)}</span></label></li>`).join("");
+      return `<div class="card goal">
+        <div class="goal-top">${ring(p.pct, 84, p.status)}
+          <div class="grow"><h4>${esc(g.title)}</h4>
+            <div class="big">${fmtVal(g, p.value)} <span class="sub">of ${fmtVal(g, g.target)}</span></div>
+            <span class="pill ${STATUS_CLS[p.status] || ""}">${p.status}</span> <span class="sub">${p.auto ? "auto-tracked · " + esc(O.METRICS[g.metric].label) : "manual"}</span></div></div>
+        <div class="pace" title="Bar = progress, marker = where you should be by now"><i style="width:${p.pct * 100}%"></i><b style="left:${Math.min(100, p.expected * 100)}%"></b></div>
+        <div class="sub">${p.status === "done" ? "Goal reached 🎉" : `Need <b>${p.perWeekText}</b>/week · ${p.daysLeft} days left (by ${esc(p.end)})`}${g.why ? ` · <i>${esc(g.why)}</i>` : ""}</div>
+        ${ms ? `<ul class="ms">${ms}</ul>` : ""}
+        <div class="goal-actions">
+          ${!p.auto ? `<button class="mini" data-op="update_goal" data-args='${esc(JSON.stringify({ goal: g.id, add: 1 }))}'>+1</button><button class="mini" data-set-goal="${g.id}">Set…</button>` : ""}
+          <button class="mini" data-op="checkin_goal" data-args='${esc(JSON.stringify({ goal: g.id }))}' ${p.checkedToday ? "disabled" : ""}>${p.checkedToday ? "✓ Checked in" : "Check in"}${p.streak ? ` · 🔥${p.streak}` : ""}</button>
+          <button class="mini" data-add-ms="${g.id}">+ Milestone</button>
+          <button class="mini" data-ask="Make a concrete weekly plan to hit my goal &quot;${esc(g.title)}&quot; using my real data, and create the tasks for it.">✦ Plan it</button>
+          <button class="mini" data-ask="Coach me on my goal &quot;${esc(g.title)}&quot;: am I on track, what is the single highest-leverage thing to do this week?">✦ Coach</button>
+          <button class="mini danger" data-del='${esc(JSON.stringify({ kind: "goal", id: g.id }))}' title="Delete goal">✕</button>
+        </div></div>`;
+    }).join("");
+    return `<div class="toolbar"><span class="sub">Goals tied to Money, Brokering or Pipeline update themselves as your numbers move.</span>
+      <button class="mini" data-ask="Look at my business and suggest 3 ambitious but realistic goals with targets, then create the one you'd prioritise.">✦ Suggest goals</button></div>
+      ${cards ? `<div class="grid goals">${cards}</div>` : `<div class="card empty">No goals yet. Hit <b>+ New</b> or ask Jarvis “set a goal to earn $10k this month”.</div>`}`;
+  };
+
+  let whatIf = { spend: 0, collect: 80, win: 40 };
+  let txFilter = "";
+  function cashChart(st) {
+    const W = 640, H = 220, P = 30, n = st.series.length;
+    const max = Math.max(1, ...st.series.map((m) => Math.max(m.income, m.expense)));
+    const bw = (W - P * 2) / n;
+    const y = (v) => H - P - (v / max) * (H - P * 2);
+    const label = (m) => new Date(m + "-01T00:00:00Z").toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+    const bars = st.series.map((m, i) => { const x = P + i * bw;
+      return `<g><title>${label(m.month)}: in ${money(m.income)}, out ${money(m.expense)}, net ${money(m.income - m.expense)}</title>
+        <rect x="${x + bw * 0.14}" y="${y(m.income)}" width="${bw * 0.34}" height="${H - P - y(m.income)}" rx="4" fill="var(--good)"/>
+        <rect x="${x + bw * 0.52}" y="${y(m.expense)}" width="${bw * 0.34}" height="${H - P - y(m.expense)}" rx="4" fill="var(--bad)" opacity=".75"/>
+        <text x="${x + bw / 2}" y="${H - 10}" text-anchor="middle" font-size="12" fill="var(--muted)">${label(m.month)}</text></g>`; }).join("");
+    const pts = st.series.map((m, i) => `${P + i * bw + bw / 2},${y(Math.max(0, m.income - m.expense))}`).join(" ");
+    return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Income and spending, last 6 months">
+      <line x1="${P}" x2="${W - P}" y1="${H - P}" y2="${H - P}" stroke="var(--line)"/>${bars}
+      <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="5 4"/></svg>
+      <div class="legend"><span><i style="background:var(--good)"></i>Income</span><span><i style="background:var(--bad)"></i>Spending</span><span><i class="ln"></i>Net</span></div>`;
+  }
+  function whatIfNumbers() {
+    const st = O.moneyStats(ws, null, { spendChange: whatIf.spend / 100, collectRate: whatIf.collect / 100, winRate: whatIf.win / 100 });
+    const base = O.moneyStats(ws);
+    const d = (a, b) => { const x = a - b; return x === 0 ? "" : ` <small class="${x > 0 ? "up" : "down"}">${x > 0 ? "+" : "−"}${money(Math.abs(x))}</small>`; };
+    return `<div class="wi-out"><div><span class="sub">Runway</span><b>${Number.isFinite(st.runway) ? st.runway.toFixed(1) + " mo" : "∞"}</b></div>
+      <div><span class="sub">Cash in 90 days</span><b>${money(st.forecast90)}</b>${d(st.forecast90, base.forecast90)}</div>
+      <div><span class="sub">Monthly spend</span><b>${money(st.burn)}</b></div></div>`;
+  }
+  VIEWS.money = () => {
+    const st = O.moneyStats(ws);
+    const cats = O.txCategories(ws);
+    const tx = ws.transactions.filter((t) => !txFilter || t.category === txFilter).slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 40);
+    const budgets = st.budgets.map((b) => `<li><span class="grow"><b>${esc(b.category)}</b> <span class="sub">${money(b.spent)} of
+      <input class="inline-num" type="number" min="0" value="${b.limit}" data-budget="${esc(b.category)}" aria-label="${esc(b.category)} budget" /></span>
+      <span class="bar"><i class="${b.status === "over" ? "bad" : b.status === "ok" ? "" : "warn"}" style="width:${Math.min(100, b.spent / b.limit * 100)}%"></i><em style="left:${Math.min(100, b.projected / b.limit * 100)}%" title="Projected by month end: ${money(b.projected)}"></em></span></span>
+      <span class="pill ${b.status === "ok" ? "paid" : b.status === "over" ? "overdue" : "open"}">${b.status}</span></li>`).join("");
+    return `<div class="grid kpis">
+        ${kpi("Cash balance", money(st.balance), "tap Set balance to sync")}
+        ${kpi("This month", (st.net >= 0 ? "+" : "−") + money(Math.abs(st.net)), `${money(st.thisMonth.income)} in · ${money(st.thisMonth.expense)} out`, st.net < 0)}
+        ${kpi("Runway", Number.isFinite(st.runway) ? st.runway.toFixed(1) + " mo" : "∞", `at ${money(st.avgBurn)}/mo spend`, st.runway < 3)}
+        ${kpi("Cash in 90 days", money(st.forecast90), `incl. ${money(st.expectedCollections)} collections, ${money(st.expectedCommission)} commission`)}
+      </div>
+      <div class="grid cols2">
+        <div class="card"><h3>Cashflow · last 6 months</h3>${cashChart(st)}
+          <div class="row-btns"><button class="mini" data-ask="Where is my money going? Analyse my spending vs income and tell me what to cut.">✦ Where's my money going?</button>
+          <button class="mini" data-ask="How can I extend my runway by 3 months? Use my real numbers.">✦ Extend my runway</button>
+          <button class="mini" id="btn-balance">Set balance</button></div></div>
+        <div class="card whatif"><h3>What-if simulator</h3>
+          <label>Spending change <b id="wi-spend-v">${whatIf.spend > 0 ? "+" : ""}${whatIf.spend}%</b><input type="range" id="wi-spend" min="-50" max="50" step="5" value="${whatIf.spend}"></label>
+          <label>Clients pay on time <b id="wi-collect-v">${whatIf.collect}%</b><input type="range" id="wi-collect" min="0" max="100" step="5" value="${whatIf.collect}"></label>
+          <label>Deal win rate <b id="wi-win-v">${whatIf.win}%</b><input type="range" id="wi-win" min="0" max="100" step="5" value="${whatIf.win}"></label>
+          <div id="wi-out">${whatIfNumbers()}</div></div>
+      </div>
+      <div class="grid cols2" style="margin-top:14px">
+        <div class="card"><h3>Transactions</h3>
+          <form class="quick" id="tx-form">
+            <select name="type" aria-label="Type"><option value="expense">Spent</option><option value="income">Earned</option></select>
+            <input name="amount" type="number" min="0" step="any" placeholder="$" required aria-label="Amount" />
+            <input name="category" list="cats" placeholder="Category" aria-label="Category" />
+            <input name="note" placeholder="Note" aria-label="Note" /><button class="primary">Add</button>
+            <datalist id="cats">${cats.map((c) => `<option>${esc(c)}</option>`).join("")}</datalist></form>
+          <div class="chips">${["", ...cats.filter((c) => ws.transactions.some((t) => t.category === c))].map((c) => `<button class="${c === txFilter ? "on" : ""}" data-txf="${esc(c)}">${c ? esc(c) : "All"}</button>`).join("")}</div>
+          ${tx.length ? `<ul class="rows">${tx.map((t) => `<li><span class="grow">${esc(t.note || t.category)}<div class="sub">${esc(t.category)} · ${rel(t.date)}</div></span>
+            <span class="amt ${t.type === "income" ? "up" : ""}">${t.type === "income" ? "+" : "−"}${money(t.amount)}</span>
+            <button class="mini danger" data-del='${esc(JSON.stringify({ kind: "transaction", id: t.id }))}' title="Delete">✕</button></li>`).join("")}</ul>` : `<div class="empty">No transactions yet.</div>`}</div>
+        <div class="card"><h3>Budgets · this month</h3>
+          ${budgets ? `<ul class="rows">${budgets}</ul>` : `<div class="empty">No budgets yet.</div>`}
+          <form class="quick" id="budget-form"><input name="category" list="cats" placeholder="Category" required aria-label="Budget category" />
+            <input name="limit" type="number" min="0" placeholder="$/month" required aria-label="Monthly limit" /><button class="primary">Set</button></form>
+          <p class="sub">Marker = projected spend by month end at the current rate.</p></div>
+      </div>`;
+  };
+
+  let calc = { size: 250000, pct: 3, split: 0 };
+  function calcOut() { const gross = calc.size * calc.pct / 100, take = gross * (1 - calc.split / 100);
+    return `Gross <b>${money(gross)}</b> · your take <b class="up">${money(take)}</b>${calc.split ? ` · co-broker gets ${money(gross - take)}` : ""}`; }
+  VIEWS.brokering = () => {
+    const bs = O.brokerStats(ws);
+    const ms = O.matches(ws);
+    const matchRows = ms.map((m) => `<li><div class="score" style="--s:${m.score}"><span>${m.score}</span></div>
+      <span class="grow"><b>${esc(m.listing.title)}</b> → ${esc(m.request.title)}
+        <div class="sub">${m.reasons.map(esc).join(" · ")} · ${money(m.listing.price)}</div></span>
+      ${m.linked ? `<span class="pill paid">in progress</span>` : `<button class="mini" data-op="create_broker_deal" data-args='${esc(JSON.stringify({ listing: m.listing.id, request: m.request.id }))}'>Create deal</button>`}
+      <button class="mini" data-ask="Draft a short intro email connecting the buyer for &quot;${esc(m.request.title)}&quot; with the listing &quot;${esc(m.listing.title)}&quot;.">✦ Intro</button></li>`).join("");
+    const lanes = O.BSTAGES.map((s) => { const ds = ws.brokerDeals.filter((d) => d.stage === s);
+      return `<div class="lane${s === "dead" ? " dead" : ""}" data-stage="${s}" data-board="broker"><div class="lane-h"><span>${s}</span><span>${money(ds.reduce((a, d) => a + O.commissionOf(d), 0))}</span></div>
+        ${ds.map((d) => { const idle = O.daysBetween(d.updatedAt || d.createdAt, today()); const stale = !["paid", "dead"].includes(s) && idle >= 7;
+          return `<div class="deal${stale ? " stale" : ""}" draggable="true" data-id="${d.id}"><b>${esc(d.title)}</b>
+            <div class="sub"><span>${money(d.size)} @ ${d.commissionPct}%</span><span class="amt up">${money(O.commissionOf(d))}</span></div>
+            ${d.buyerId || d.sellerId ? `<div class="sub">${esc([d.buyerId && "Buyer: " + O.contactName(ws, d.buyerId), d.sellerId && "Seller: " + O.contactName(ws, d.sellerId)].filter(Boolean).join(" · "))}</div>` : ""}
+            ${nextBtn("move_broker_deal", d, O.BSTAGES.slice(0, 6))}</div>`; }).join("") || `<div class="empty">Drop here</div>`}</div>`; }).join("");
+    const list = (items, kind) => items.length ? `<ul class="rows">${items.map((x) => `<li><span class="grow"><b>${esc(x.title)}</b>
+      <div class="sub">${esc(x.category || "—")} · ${kind === "listing" ? money(x.price) : `${money(x.budgetMin || 0)}–${x.budgetMax ? money(x.budgetMax) : "any"}`}${x.location ? " · " + esc(x.location) : ""}</div></span>
+      <span class="pill ${x.status === "active" || x.status === "open" ? "open" : "paid"}">${esc(x.status)}</span>
+      <button class="mini danger" data-del='${esc(JSON.stringify({ kind, id: x.id }))}' title="Delete">✕</button></li>`).join("")}</ul>` : `<div class="empty">None yet.</div>`;
+    return `<div class="grid kpis">
+        ${kpi("Commission pipeline", money(bs.pipeline), `${money(bs.weighted)} weighted · ${bs.openDeals} deals`)}
+        ${kpi("Earned this month", money(bs.earnedThisMonth), bs.awaitingPayment ? `${money(bs.awaitingPayment)} closed, awaiting payment` : "paid commissions")}
+        ${kpi("Deal volume", money(bs.volume), "open deal value")}
+        ${kpi("Market", `${bs.activeListings} / ${bs.activeRequests}`, `listings / buyer requests · ${ms.filter((m) => !m.linked).length} new matches`)}
+      </div>
+      <div class="grid cols2">
+        <div class="card"><h3>Smart matches</h3>${matchRows ? `<ul class="rows">${matchRows}</ul>` : `<div class="empty">Add listings and buyer requests and matches appear here automatically.</div>`}</div>
+        <div class="card calc"><h3>Commission calculator</h3>
+          <label>Deal size <input type="number" id="c-size" min="0" step="1000" value="${calc.size}"></label>
+          <label>Commission % <input type="number" id="c-pct" min="0" max="100" step="0.25" value="${calc.pct}"></label>
+          <label>Co-broker split % <input type="number" id="c-split" min="0" max="100" step="5" value="${calc.split}"></label>
+          <p id="c-out">${calcOut()}</p>
+          <button class="mini" id="c-save">Save as deal</button>
+          <button class="mini" data-ask="Which of my broker deals should I push hardest this week to maximise commission, and what exactly should I do?">✦ Where's my best commission?</button></div>
+      </div>
+      <h2 class="sec">Deal flow <span class="sub">drag to move · paid deals add commission to Money automatically</span></h2>
+      <div class="board">${lanes}</div>
+      <div class="grid cols2" style="margin-top:14px">
+        <div class="card"><h3>Listings (supply) <button class="mini" data-form="listing">+ Listing</button></h3>${list(ws.listings, "listing")}</div>
+        <div class="card"><h3>Buyer requests (demand) <button class="mini" data-form="request">+ Request</button></h3>${list(ws.requests, "request")}</div>
+      </div>`;
+  };
+
+  function nextBtn(op, d, order) {
+    const i = order.indexOf(d.stage); if (i < 0 || i === order.length - 1) return "";
+    return `<button class="adv" data-op="${op}" data-args='${esc(JSON.stringify({ deal: d.id, stage: order[i + 1] }))}' title="Move to ${order[i + 1]}">→ ${order[i + 1]}</button>`;
+  }
   function kpi(label, n, sub, alert) { return `<div class="card kpi${alert ? " alert" : ""}"><h3>${label}</h3><div class="n">${n}</div><div class="s">${esc(sub)}</div></div>`; }
   function actionRow(a) {
     let btn = "";
@@ -158,6 +330,9 @@
     else if (a.kind === "deal") btn = `<button class="mini" data-ask="Draft a short follow-up to move the deal ${esc(O.byId(ws.deals, a.dealId).title)} forward.">✦ Follow up</button>`;
     else if (a.kind === "touch") btn = `<button class="mini" data-ask="Draft a friendly check-in message to ${esc(O.contactName(ws, a.contactId))}.">✦ Check in</button>`;
     else if (a.kind === "task") btn = `<button class="mini" data-op="complete_task" data-arg="${a.taskId}">Done</button>`;
+    else if (a.kind === "goal") btn = `<button class="mini" data-ask="Make a concrete weekly plan to get my goal &quot;${esc(O.byId(ws.goals, a.goalId).title)}&quot; back on track and create the tasks.">✦ Fix it</button>`;
+    else if (a.kind === "match") btn = `<button class="mini" data-op="create_broker_deal" data-args='${esc(JSON.stringify({ listing: a.listingId, request: a.requestId }))}'>Create deal</button>`;
+    else if (a.kind === "broker") btn = `<button class="mini" data-ask="Draft a follow-up to move the broker deal &quot;${esc(O.byId(ws.brokerDeals, a.brokerDealId).title)}&quot; forward.">✦ Follow up</button>`;
     return `<li><span class="dot k-${a.kind}"></span><span class="grow">${esc(a.text)}</span>${btn}</li>`;
   }
 
@@ -168,25 +343,57 @@
     const op = e.target.closest("[data-op]");
     if (op) {
       const map = { mark_paid: { invoice: op.dataset.arg }, complete_task: { task: op.dataset.arg } };
-      try { const r = O.apply(ws, op.dataset.op, map[op.dataset.op]); save(); toast(r.result); } catch (err) { toast(err.message); }
+      const args = op.dataset.args ? JSON.parse(op.dataset.args) : map[op.dataset.op];
+      run(op.dataset.op, args);
       return;
     }
+    const go_ = e.target.closest("[data-go]"); if (go_) return go(go_.dataset.go);
+    const del = e.target.closest("[data-del]");
+    if (del) { const a = JSON.parse(del.dataset.del); if (confirm(`Delete this ${a.kind.replace("_", " ")}?`)) run("delete_record", a); return; }
+    const fm = e.target.closest("[data-form]"); if (fm) return openForm(fm.dataset.form);
+    const txf = e.target.closest("[data-txf]"); if (txf) { txFilter = txf.dataset.txf; render(); return; }
+    const sg = e.target.closest("[data-set-goal]");
+    if (sg) { const v = prompt("Current progress:"); if (v !== null && v.trim() !== "") run("update_goal", { goal: sg.dataset.setGoal, current: v }); return; }
+    const am = e.target.closest("[data-add-ms]");
+    if (am) { const v = prompt("Milestone:"); if (v && v.trim()) run("add_milestone", { goal: am.dataset.addMs, title: v }); return; }
+    if (e.target.id === "btn-balance") { const v = prompt("What's your cash balance right now?", Math.round(O.balance(ws))); if (v !== null && v.trim() !== "") run("set_opening_balance", { balance: v.replace(/[$,]/g, "") }); return; }
+    if (e.target.id === "c-save") { run("create_broker_deal", { title: "New broker deal", size: calc.size, commissionPct: calc.pct, splitPct: calc.split }); return; }
     const f = e.target.closest("[data-filter]");
     if (f) { moneyFilter = f.dataset.filter; render(); }
   });
   document.addEventListener("input", (e) => { if (e.target.id === "q") { contactQuery = e.target.value; render(); } });
+  function run(name, args) { try { const r = O.apply(ws, name, args); save(); toast(r.result); return r; } catch (err) { toast(err.message); } }
+
+  // money: what-if sliders, quick-add forms, inline budget edits
+  function wireMoney() {
+    for (const k of ["spend", "collect", "win"]) {
+      const el = $("#wi-" + k);
+      el.addEventListener("input", () => { whatIf[k] = Number(el.value);
+        $("#wi-" + k + "-v").textContent = (k === "spend" && whatIf[k] > 0 ? "+" : "") + whatIf[k] + "%";
+        $("#wi-out").innerHTML = whatIfNumbers(); });
+    }
+    $("#tx-form").addEventListener("submit", (e) => { e.preventDefault(); run("add_transaction", Object.fromEntries(new FormData(e.target))); });
+    $("#budget-form").addEventListener("submit", (e) => { e.preventDefault(); run("set_budget", Object.fromEntries(new FormData(e.target))); });
+    document.querySelectorAll("[data-budget]").forEach((el) => el.addEventListener("change", () => run("set_budget", { category: el.dataset.budget, limit: el.value })));
+  }
+  function wireCalc() {
+    for (const [id, k] of [["c-size", "size"], ["c-pct", "pct"], ["c-split", "split"]]) {
+      const el = $("#" + id); el.addEventListener("input", () => { calc[k] = Number(el.value) || 0; $("#c-out").innerHTML = calcOut(); });
+    }
+  }
 
   // ── pipeline drag & drop ─────────────────────────────────
   function wireBoard() {
     document.querySelectorAll(".deal").forEach((el) => el.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", el.dataset.id)));
     document.querySelectorAll(".lane").forEach((lane) => {
+      const broker = lane.dataset.board === "broker";
       lane.addEventListener("dragover", (e) => { e.preventDefault(); lane.classList.add("drop"); });
       lane.addEventListener("dragleave", () => lane.classList.remove("drop"));
       lane.addEventListener("drop", (e) => {
         e.preventDefault(); lane.classList.remove("drop");
         const id = e.dataTransfer.getData("text/plain");
-        const d = O.byId(ws.deals, id);
-        if (d && d.stage !== lane.dataset.stage) { const r = O.apply(ws, "move_deal", { deal: id, stage: lane.dataset.stage }); save(); toast(r.result); }
+        const d = O.byId(broker ? ws.brokerDeals : ws.deals, id);
+        if (d && d.stage !== lane.dataset.stage) run(broker ? "move_broker_deal" : "move_deal", { deal: id, stage: lane.dataset.stage });
       });
     });
   }
@@ -197,18 +404,29 @@
     deal: { title: "New deal", op: "create_deal", fields: [["contact", "Contact", "contact", true], ["title", "Deal name", "text", true], ["value", "Value ($)", "number", true], ["stage", "Stage", "stage"]] },
     invoice: { title: "New invoice", op: "create_invoice", fields: [["contact", "Who owes you", "contact", true], ["amount", "Amount ($)", "number", true], ["description", "For"], ["dueDate", "Due", "date"]] },
     task: { title: "New task", op: "create_task", fields: [["title", "Task", "text", true], ["dueDate", "Due", "date"], ["contact", "Contact (optional)", "contact"]] },
+    goal: { title: "New goal", op: "create_goal", fields: [["title", "Goal", "text", true], ["metric", "Track it by", "metric"], ["target", "Target", "number", true],
+      ["deadline", "Deadline (optional for monthly goals)", "date-empty"], ["unit", "Unit (manual goals, e.g. posts)"], ["why", "Why it matters"], ["milestones", "Milestones (one per line)", "textarea"]] },
+    transaction: { title: "New transaction", op: "add_transaction", fields: [["type", "Type", "select:expense,income"], ["amount", "Amount ($)", "number", true], ["category", "Category", "category"], ["note", "Note"], ["date", "Date", "date"]] },
+    listing: { title: "New listing (something for sale)", op: "create_listing", fields: [["title", "What is it", "text", true], ["category", "Category", "text"], ["price", "Asking price ($)", "number", true],
+      ["location", "Location"], ["owner", "Seller (optional)", "contact"], ["notes", "Key features (used for matching)", "textarea"]] },
+    request: { title: "New buyer request", op: "create_request", fields: [["title", "What they want", "text", true], ["category", "Category", "text"], ["budgetMin", "Budget from ($)", "number"],
+      ["budgetMax", "Budget up to ($)", "number"], ["location", "Location"], ["client", "Buyer (optional)", "contact"], ["notes", "Must-haves (used for matching)", "textarea"]] },
   };
   function openForm(kind) {
     const f = FORMS[kind];
     $("#dlg-title").textContent = f.title;
     const opts = ws.contacts.map((c) => `<option>${esc(c.name)}</option>`).join("");
-    if (kind !== "contact" && kind !== "task" && !ws.contacts.length) { toast("Add a contact first"); return openForm("contact"); }
+    if (["deal", "invoice"].includes(kind) && !ws.contacts.length) { toast("Add a contact first"); return openForm("contact"); }
     $("#dlg-body").innerHTML = f.fields.map(([k, label, type, req]) => {
         const r = req ? "required" : "";
         let input;
         if (type === "textarea") input = `<textarea name="${k}" rows="3"></textarea>`;
         else if (type === "contact") input = `<select name="${k}" ${r}>${req ? "" : "<option value=''>—</option>"}${opts}</select>`;
         else if (type === "stage") input = `<select name="${k}">${O.STAGES.map((s) => `<option>${s}</option>`).join("")}</select>`;
+        else if (type === "metric") input = `<select name="${k}">${Object.entries(O.METRICS).map(([v, m]) => `<option value="${v}">${esc(m.label)}${m.auto ? " · auto" : ""}</option>`).join("")}</select>`;
+        else if (type && type.startsWith("select:")) input = `<select name="${k}">${type.slice(7).split(",").map((v) => `<option>${v}</option>`).join("")}</select>`;
+        else if (type === "category") input = `<input name="${k}" list="dlg-cats" /><datalist id="dlg-cats">${O.txCategories(ws).map((c) => `<option>${esc(c)}</option>`).join("")}</datalist>`;
+        else if (type === "date-empty") input = `<input name="${k}" type="date" />`;
         else input = `<input name="${k}" type="${type || "text"}" ${r} ${type === "number" ? 'min="0" step="any"' : ""} ${type === "date" ? `value="${today()}"` : ""} />`;
         return `<label>${label}</label>${input}`;
       }).join("");
@@ -222,10 +440,11 @@
     if (dlg.returnValue !== "ok") return;
     const f = FORMS[dlg.dataset.kind];
     const args = Object.fromEntries(new FormData($("#dlg-form")));
-    try { const r = O.apply(ws, f.op, args); save(); toast(r.result); } catch (err) { toast(err.message); }
+    if (typeof args.milestones === "string") args.milestones = args.milestones.split("\n").map((x) => x.trim()).filter(Boolean);
+    run(f.op, args);
   });
   $("#btn-new").addEventListener("click", () => {
-    const kind = { pipeline: "deal", money: "invoice", contacts: "contact", tasks: "task" }[view];
+    const kind = { pipeline: "deal", invoices: "invoice", contacts: "contact", tasks: "task", goals: "goal", money: "transaction", brokering: "listing" }[view];
     if (kind) return openForm(kind);
     openJarvis(); $("#j-input").value = "Add "; $("#j-input").focus();
   });
@@ -247,7 +466,7 @@
   const log = $("#j-log"), input = $("#j-input"), orb = $("#orb"), status = $("#j-status");
   const convo = []; // [{role, content}]
   let busy = false;
-  const SUGGEST = ["Who owes me money?", "Brief me", "Maya paid her invoice", "Add a $5k deal with Leo for a mobile app", "Remind me to call Sam Friday"];
+  const SUGGEST = ["Brief me", "Am I on track for my goals?", "Where is my money going?", "Find my best broker match", "I spent $120 on software", "Maya paid her invoice"];
   $("#j-suggest").innerHTML = SUGGEST.map((s) => `<button type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join("");
 
   function openJarvis() { $("#jarvis").classList.add("open"); }
@@ -270,7 +489,7 @@
     orb.className = "orb" + (mode ? " " + mode : "");
     status.textContent = { think: "Thinking…", listen: "Listening…", "": "Ready" }[mode || ""];
   }
-  bubble("Hi, I'm Jarvis. I can see your clients, deals and who owes you. Tell me what happened (“Maya paid”, “new $4k deal with Leo”) or ask what to focus on. Press ⌘K anytime.", "bot");
+  bubble("Hi, I'm Jarvis. I see your goals, cashflow, broker deals, pipeline and who owes you. Tell me what happened (“spent $40 on ads”, “the Northwind sublet closed”) or ask “am I on track?”. Press ⌘K anytime.", "bot");
 
   $("#j-form").addEventListener("submit", (e) => { e.preventDefault(); const t = input.value.trim(); if (t) send(t); });
 
