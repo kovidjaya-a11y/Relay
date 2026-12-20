@@ -1,7 +1,7 @@
 /* Oweful OS — UI */
 :root {
-  --bg: #f6f6f3; --panel: #ffffff; --panel2: #f0efea; --line: rgba(20,20,30,.09);
-  --text: #16171c; --muted: #6b6d76; --accent: #5b5bf0; --accent2: #8b5cf6;
+  --bg: #f5f6fa; --panel: #ffffff; --panel2: #eef1f7; --line: #dfe3ec;
+  --text: #0f172a; --muted: #64748b; --accent: #6366f1; --accent2: #0ea5e9;
   --good: #12a150; --warn: #d97706; --bad: #dc2626;
   --radius: 14px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05);
   color-scheme: light;
@@ -9,7 +9,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0e0f13; --panel: #16171d; --panel2: #1d1e26; --line: rgba(255,255,255,.08);
-    --text: #ececf1; --muted: #8b8d98; --accent: #7c7cff; --accent2: #a78bfa;
+    --text: #ececf1; --muted: #8b8d98; --accent: #818cf8; --accent2: #38bdf8;
     --good: #34d27a; --warn: #f5a524; --bad: #f05252; --shadow: none; color-scheme: dark;
   }
 }
@@ -24,7 +24,7 @@ button { cursor: pointer; }
 .side { display: flex; flex-direction: column; gap: 2px; padding: 18px 12px; border-right: 1px solid var(--line); background: var(--panel); }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 650; letter-spacing: -.02em; padding: 4px 10px 18px; }
 .brand b { color: var(--accent); margin-left: 2px; }
-.logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+.logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: #fff; background: linear-gradient(135deg, var(--accent2), var(--accent)); }
 .nav { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 9px; background: none; text-align: left; color: var(--muted); }
 .nav span { width: 18px; text-align: center; }
 .nav:hover { background: var(--panel2); color: var(--text); }
@@ -39,7 +39,7 @@ button { cursor: pointer; }
 .cmd { flex: 1; max-width: 520px; display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--muted); }
 kbd { font: 11px ui-monospace, monospace; padding: 2px 6px; border-radius: 5px; border: 1px solid var(--line); }
 .view { padding: 4px 28px 60px; }
-.primary { border: 0; border-radius: 10px; padding: 9px 14px; font-weight: 600; color: #fff; background: var(--accent); }
+.primary { border: 0; border-radius: 10px; padding: 9px 14px; font-weight: 600; color: #fff; background: linear-gradient(135deg, var(--accent2), var(--accent)); }
 .primary:hover { filter: brightness(1.08); }
 .ghost { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
 .ghost:hover { color: var(--text); }
